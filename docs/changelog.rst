@@ -46,6 +46,24 @@ Revision History
     address will be assigned.
 
 
+| Author: **Patrick Barsanti <patrick.barsanti@amarulasolutions.com>**
+| Date: **November 26 2026**
+
+**Changes**::
+
+  - AXELERA-248 Update security documentation to add /data partition
+    encryption using dm-crypt and LUKS2 explanation
+
+
+| Author: **Patrick Barsanti <patrick.barsanti@amarulasolutions.com>**
+| Date: **November 12 2026**
+
+**Changes**::
+
+  - AXELERA-247 Update security documentation to add OP-TEE description
+    and how to generate and replace the keys for it
+
+
 | Author: **Annachiara Gallo <annachiara.gallo@amarulasolutions.com>**
 | Date:   **November 9 2026**
 
