@@ -40,7 +40,7 @@ production configuration.
 Overview
 ========
 
-Six largely independent mechanisms are involved:
+Seven largely independent mechanisms are involved:
 
 .. list-table::
    :header-rows: 1
@@ -67,6 +67,9 @@ Six largely independent mechanisms are involved:
    * - OP-TEE TA verification
      - Trusted Applications
      - OP-TEE OS (BL32), against a public key in the BL32
+   * - ``/data`` encryption (optional)
+     - The data contained in the ``/data`` partition
+     - dm-crypt, with a credential derived by an OP-TEE TA
 
 The first one is out of scope; everything else is implemented here.
 
@@ -374,6 +377,10 @@ fixed.
      - A directory containing ``oem_privkey.pem``
      - Empty: OP-TEE keeps Rockchip's public test key, and TAs are signed
        with it. See :ref:`security-optee-ta-key`.
+   * - ``AXE_DATA_CRYPT``
+     - ``"1"`` to encrypt ``/data``
+     - ``"0"``: ``/data`` is plaintext. Requires ``AXE_OPTEE_TA_SIGN_KEY_DIR``
+       when enabled. See :ref:`security-data-encryption`.
 
 Paths are resolved inside kas-container, where ``${TOPDIR}/..`` is the
 repository root. Keys that must not be committed belong in
@@ -1254,6 +1261,210 @@ OP-TEE in turn derives from OTP.
    through OTP provisioning, the data in RPMB becomes unreadable.
 
 
+.. _security-data-encryption:
+
+Encrypted /data
+===============
+
+``/data`` can be encrypted with LUKS2 on dm-crypt. The credential that
+unlocks it is derived at every boot by a Trusted Application from the SoC's
+hardware unique key: it is never stored, and it differs on every chip.
+
+This is **off by default**.
+
+
+Enabling it
+-----------
+
+In ``kas/include/base.yaml``, uncomment the line setting ``AXE_DATA_CRYPT``
+to 1:
+
+.. code-block:: yaml
+
+   data-encrypt: |
+     AXE_DATA_CRYPT ?= "1"
+
+``AXE_DATA_CRYPT = "1"`` adds the ``axe-data-crypt`` distro feature, which
+puts the unlock module into the initramfs and mounts ``/data`` from
+``/dev/mapper/data``.
+
+This also requires ``AXE_OPTEE_TA_SIGN_KEY_DIR`` (see
+:ref:`security-optee-ta-key`). The TA's secret is bound to its UUID, so with
+Rockchip's public test key anyone could sign a TA with the same UUID and
+derive the same secret. Without a custom key, the ``axe-luks`` recipe is
+skipped, and a build with encryption enabled fails.
+
+.. warning::
+
+   Encryption only protects against someone who cannot run their own code
+   before the initramfs locks the TA. Without the full secure boot chain, it
+   protects a removed eMMC, but not a booted device: see
+   :ref:`security-data-encryption-limits`.
+
+On the first boot with encryption enabled, ``/data`` is encrypted in place,
+keeping its contents. This is intended for freshly flashed devices only.
+
+
+Components
+----------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Component
+     - Role
+   * - AXELERA LUKS TA, from ``axe-luks``
+     - Derives the secret through OP-TEE's System PTA, from the HUK, its
+       UUID ``9bd53899-a598-4be0-8348-135ece5ac59e`` and a context string,
+       until it is locked. Installed in the initramfs only.
+   * - ``axe-luks-client``, from ``axe-luks``
+     - Prints the derived credential as 64 hex characters, or locks the TA.
+       Installed in the initramfs only.
+   * - ``initramfs-module-dmcrypt``
+     - ``/init.d/81-dmcrypt``, run after dm-verity. Starts
+       ``tee-supplicant``, encrypts ``/data`` on the first boot, opens it as
+       ``/dev/mapper/data`` and locks the TA.
+   * - Mount integration
+     - With encryption enabled, ``fstab`` and ``OVERLAYFS_ETC_DEVICE`` use
+       ``/dev/mapper/data`` instead of ``/dev/mmcblk0p13``.
+
+.. important::
+
+   The TA's UUID and the context string, ``axe-data-v1`` in ``81-dmcrypt``,
+   are inputs to the derivation. Changing either changes every device's
+   credential, so both must stay fixed for the life of the product.
+
+
+Key derivation
+--------------
+
+Rockchip's OP-TEE derives keys from different HUKs depending on
+``CONFIG_OPTEE_SECURITY_LEVEL`` (see Rockchip's TEE SDK developer guide,
+chapter 12).
+At level 0, the default and our setting, OP-TEE's secure storage uses a Soft
+HUK shared by all chips, while other keys come from the Hard HUK, derived
+from a Device Root Key burned into each chip at manufacture.
+
+The TA's derivation was verified to be per chip: two boards running the same
+image derive different secrets, each stable across reboots.
+
+According to Rockchip's guide, the Hard HUK does not depend on the secure
+boot fields fused into the OTP.
+
+
+The lock
+--------
+
+After ``/data`` is open, the initramfs locks the TA: until the next reboot,
+it refuses every derivation. The TA is a single instance kept alive after
+its last session closes (``TA_FLAG_SINGLE_INSTANCE`` and
+``TA_FLAG_INSTANCE_KEEP_ALIVE``), so the lock outlives the initramfs.
+
+OP-TEE 3.13 has no ``TA_FLAG_INSTANCE_KEEP_CRASHED``: if the TA crashed after
+the lock, a new instance could be loaded with the lock cleared. Two measures
+cover this. The TA never panics: it validates every input and returns errors
+instead. And its file is only in the initramfs, so once the system has
+booted, there is no file to load a new instance from.
+
+
+Boot sequence
+-------------
+
+On every boot, ``81-dmcrypt``:
+
+#. starts ``tee-supplicant`` and waits for it;
+#. checks that the derivation returns a 64-character credential, before
+   touching the partition;
+#. if ``/data`` is not LUKS yet: grows the partition by 32 MiB, the room the
+   LUKS2 header needs, and encrypts it in place with
+   ``cryptsetup reencrypt --encrypt``. Only the small factory partition is
+   encrypted, which takes seconds;
+#. if an encryption was interrupted: resumes it;
+#. grows the partition to the end of the eMMC, if not done yet. The LUKS2
+   data segment has a dynamic size, so the volume follows the partition;
+#. opens ``/data`` as ``/dev/mapper/data``, and locks the TA.
+
+The credential is only ever piped into ``cryptsetup``, never stored. Any
+failure stops the boot, after locking the TA.
+
+Mender's first-boot partition resize then finds nothing to do, and its
+filesystem grow extends ext4 inside ``/dev/mapper/data``.
+
+LUKS2 parameters: ``aes-xts-plain64`` with a 512-bit key, hardware-accelerated
+by the ARMv8 crypto extensions; PBKDF2 with a fixed 1000 iterations, since the
+credential is a random 256-bit secret rather than a password; discards
+allowed, as on the plaintext partition before (see below).
+
+
+Testing
+-------
+
+To check that data really is encrypted on the eMMC, write a marker to
+``/data``, find it through ``/dev/mapper/data``, and read the same place on
+the raw partition, past the data offset from the LUKS2 header:
+
+.. code-block:: bash
+
+   M="AXE-PLAINTEXT-MARKER-$(date +%s)"
+   echo "$M" > /data/marker.txt
+   sync; echo 3 > /proc/sys/vm/drop_caches
+   off=$(grep -a -b -o -m1 "$M" /dev/mapper/data | cut -d: -f1)
+   dd if=/dev/mmcblk0p13 bs=4096 skip=1 count=4 2>/dev/null | grep -a -o '"segments":{[^}]*}'
+   seg=16777216    # the "offset" printed above
+   dd if=/dev/mapper/data bs=1 skip=$off count=64 2>/dev/null | od -c | head -2
+   dd if=/dev/mmcblk0p13 bs=1 skip=$((seg + off)) count=64 2>/dev/null | od -c | head -2
+   rm /data/marker.txt
+
+The first ``dd`` shows the marker; the second shows random bytes.
+
+Engineering images include ``cryptsetup``, to check the volume itself:
+
+.. code-block:: bash
+
+   # A wrong credential, in the real format, must be rejected
+   head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' | \
+       cryptsetup open --test-passphrase --key-file=- --keyfile-size=64 \
+       /dev/disk/by-partlabel/voyager-data
+
+   # LUKS2, aes-xts-plain64 with 512 bits, PBKDF2 at 1000 iterations,
+   # and exactly one keyslot
+   cryptsetup luksDump /dev/disk/by-partlabel/voyager-data
+
+   # Active, with discards
+   cryptsetup status data
+
+
+.. _security-data-encryption-limits:
+
+Limitations
+-----------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Limitation
+     - Consequence
+   * - The TA cannot tell who calls it
+     - Anyone who runs their own code before the initramfs locks the TA can
+       derive the credential. Encryption is only meaningful with: the signed
+       boot chain and fused OTP, the U-Boot console closed, the U-Boot
+       environment protected from Linux (including raw writes to its
+       partitions), and anti-rollback.
+   * - Protection at rest only
+     - Root on the running system reads ``/data`` through the open mapping,
+       like any process. What the lock protects is the credential itself.
+   * - No recovery keyslot
+     - Deliberate. If the SoC fails, the data on that device is lost.
+   * - No ``TA_FLAG_INSTANCE_KEEP_CRASHED`` in OP-TEE 3.13
+     - Mitigated as described above; a crash bug in the TA combined with
+       root access could still recover the credential.
+   * - Discards allowed
+     - TRIM reaches the eMMC, as before encryption. Someone holding the raw
+       chip can see which blocks are in use, never their contents.
+
+
 .. _security-production:
 
 What a production configuration would require
@@ -1277,6 +1488,8 @@ All of this is within the BSP and has been exercised in some form:
   history.
 * Make ``AXE_MENDER_ARTIFACT_PUBKEY`` fatal when unset, rather than defaulting
   to the development key.
+* If ``/data`` must be encrypted, set ``AXE_DATA_CRYPT``, with the
+  prerequisites listed in :ref:`security-data-encryption-limits`.
 
 Hardware side
 -------------
