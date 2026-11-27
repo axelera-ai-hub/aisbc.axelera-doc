@@ -8,6 +8,14 @@ Revision History
 
 **Changes**::
 
+  - AXELERA-272 Update container documentation according to the
+    changes of the environment setup and start scripts.
+
+| Author: **Sezen Tosunoglu <sezen@amarulasolutions.com>**
+| Date:   **November 27 2026**
+
+**Changes**::
+
   - AXELERA-269 Add MAC address behavior; after flashing a random MAC
     address will be assigned.
 
