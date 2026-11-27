@@ -145,4 +145,8 @@ Antelao
 
   ::
 
-   sudo bmaptool copy --bmap path/to/voyager-image-weston-antelao-3588.wic.bmap path/to/voyager-image-weston-antelao-3588.wic.gz /dev/sdX   
+   sudo bmaptool copy --bmap path/to/voyager-image-weston-antelao-3588.wic.bmap path/to/voyager-image-weston-antelao-3588.wic.gz /dev/sdX
+
+**MAC address behaviour**
+
+Flashing the device using the Rockchip `upgrade_tool` changes the MAC address, a random address is assigned.

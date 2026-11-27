@@ -3,6 +3,15 @@ Revision History
 
 `-------------------------------------------------------------`
 
+| Author: **Sezen Tosunoglu <sezen@amarulasolutions.com>**
+| Date:   **November 27 2026**
+
+**Changes**::
+
+  - AXELERA-269 Add MAC address behavior; after flashing a random MAC
+    address will be assigned.
+
+
 | Author: **Annachiara Gallo <annachiara.gallo@amarulasolutions.com>**
 | Date:   **November 9 2026**
 
