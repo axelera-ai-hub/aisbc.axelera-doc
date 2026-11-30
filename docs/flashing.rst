@@ -1,3 +1,5 @@
+.. _flashing:
+
 Flashing
 =========
 
@@ -20,6 +22,15 @@ Flashing
     chmod +x ./upgrade_tool_v2.36_for_linux/upgrade_tool
     sudo mv ./upgrade_tool_v2.36_for_linux/upgrade_tool /usr/local/bin
 
+.. warning::
+
+   When moving from a software release with a different partition layout
+   (for example, from 1.3.x to 2.0.x), the board must be flashed using the
+   corresponding ``.wic`` image. Do not use the ``.update.img`` image for
+   this transition.
+
+   The `.wic` image writes the partition layout required by the new
+   release. Follow the board-specific instructions below to flash it.
 
 Firefly
 -------

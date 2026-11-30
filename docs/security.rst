@@ -206,6 +206,16 @@ final state after the introduction of security features, as produced by
      - rest
      - Persistent data, mounted at ``/data``; backs the ``/etc`` and ``/home`` overlays
 
+.. important::
+
+   The partition layout introduced for the security implementation is
+   different from the layout used in earlier releases. When upgrading a
+   device from a release with a different partition layout (for example,
+   from 1.3.x to 2.0.x), a full reflash using the corresponding ``.wic``
+   image is required. An ``.update.img`` must not be used for this
+   transition.
+
+   See :ref:`flashing` for the board-specific flashing procedure.
 
 The environment offset invariant
 --------------------------------

@@ -4,6 +4,14 @@ Revision History
 `-------------------------------------------------------------`
 
 | Author: **Sezen Tosunoglu <sezen@amarulasolutions.com>**
+| Date:   **November 30 2026**
+
+**Changes**::
+
+  - AXELERA-272 When moving from a software release with a different partition layout
+    the board must be flashed using the corresponding .wic image.
+
+| Author: **Sezen Tosunoglu <sezen@amarulasolutions.com>**
 | Date:   **November 27 2026**
 
 **Changes**::

@@ -7,6 +7,16 @@ Updating
   * | Updates overwrite the rootfs partition not in use.
     | Upon reboot, the new rootfs and boot partition are used.
 
+  .. note::
+
+     Mender updates install software into the inactive A/B slot and retain
+     the existing partition layout. They cannot be used to
+     migrate a device to a different partition layout.
+
+     When moving between releases that introduce a partition layout
+     change (for example, from 1.3.x to 2.0.x), flash the device using
+     the corresponding ``.wic`` image instead. See :ref:`flashing`.
+
 - **Where to find update files**
 
   * | Update files are generated automatically in the
