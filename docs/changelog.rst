@@ -3,6 +3,13 @@ Revision History
 
 `-------------------------------------------------------------`
 
+| Author: **Annachiara Gallo <annachiara.gallo@amarulasolutions.com>**
+| Date:   **December 9 2026**
+
+**Changes**::
+
+  - AXELERA-250 Add Rollback Protection section
+
 | Author: **Patrick Barsanti <patrick.barsanti@amarulasolutions.com>**
 | Date:   **December 15 2026**
 

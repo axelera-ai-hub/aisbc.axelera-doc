@@ -1737,6 +1737,62 @@ Update signing
   rather than installing it. A build without ``AXE_MENDER_ARTIFACT_SIGN_KEY``
   must fail at ``do_image_voyager_updateimg``.
 
+.. _rollback_protection:
+
+Rollback Protection
+===================
+
+The chain of trust does not prevent the writing of a correctly signed, but
+outdated image. Rollback protection is needed to prevent downgrades to less
+secure versions.
+
+Protection OTA downgrade
+------------------------
+The Mender update refuses to enter ``ArtifactInstall`` state if the payload of the
+``.mender`` contains an image whose version is less than the one found in
+``/etc/os-release`` (link to ``/usr/lib/os-release``, which is Read-Only):
+
+.. code-block:: diff
+
+   diff --git a/meta-axelera/recipes-mender/mender-voyager-update-module/files/mender-update b/meta-axelera/recipes-mender/mender-voyager-update-module/files/mender-update
+        index 88141d3..4f785e8 100644
+        --- a/meta-axelera/recipes-mender/mender-voyager-update-module/files/mender-update
+        +++ b/meta-axelera/recipes-mender/mender-voyager-update-module/files/mender-update
+        @@ -3,6 +3,8 @@ set -e
+
+        STATE="$1"
+        FILES="$2"
+        +SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+        +VERSION_CHECK="${SCRIPT_DIR}/voyager-version-check.py"
+
+Protection from OTA update prevention + downgrade
+-------------------------------------------------
+The ``vbmeta.img`` can be built with an index in its header by assigning the
+desired index to ``AVB_ROLLBACK_INDEX`` variable. It is checked at boot time and
+compared to the index stored in **secure storage**:
+
+* If ``vbmeta.img`` index < stored index: boot failure
+* If ``vbmeta.img`` index > stored index and ``upgrade_available=0``: stored index
+  updated, boot succeeds
+* If ``vbmeta.img`` index == stored index: no stored index update, boot succeeds.
+
+If an OTA update is taking place (``upgrade_available=1``) the stored index cannot
+be updated otherwise a failure of the updated image would leave the board
+unbootable. The update takes place immediately after ``mender-update commit`` is
+called by ``mender-commit-check.service`` systemd unit, when the board reboots to
+the updated partition after ``mender-update install``.
+
+Updating the stored index from Linux requires a Trusted Application for accessing
+accessing the same secure storage backend that U-Boot and AVB read and write on.
+The TA is called by ``ArtifactCommit_Leave`` Mender state script through its
+client with the command
+
+   .. code-block:: console
+
+        security-rollback-checkpoint commit
+
+and only updates the stored index (increasing it by 1) if the currently active
+``vbmeta.img``'s header index is strictly less than the stored one.
 
 .. _security-limitations:
 
