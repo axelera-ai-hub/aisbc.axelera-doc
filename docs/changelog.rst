@@ -3,6 +3,14 @@ Revision History
 
 `-------------------------------------------------------------`
 
+| Author: **Patrick Barsanti <patrick.barsanti@amarulasolutions.com>**
+| Date:   **December 15 2026**
+
+**Changes**::
+
+  - AXELERA-249 Document MASKROM loader signing and OTP fusing, now
+    implemented and tested
+
 | Author: **Sezen Tosunoglu <sezen@amarulasolutions.com>**
 | Date:   **November 30 2026**
 

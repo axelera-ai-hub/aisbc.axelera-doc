@@ -22,10 +22,11 @@ production configuration.
    external inputs and no per-developer setup.
 
    The hardware root of trust below U-Boot (loader signing and OTP fusing)
-   is **not implemented, not tested, and not planned**. Without it the chain
-   provides no security guarantee whatsoever, by design. See
+   is implemented and has been tested on a sacrificial board, but it is
+   **disabled by default**: fusing the OTP is irreversible. Without it the
+   chain provides no security guarantee whatsoever. See
    :ref:`security-overview` for what that means concretely and
-   :ref:`security-production` for what closing the gap would involve.
+   :ref:`security-production-otp` for how to enable it.
 
    Read the rest of this document as "here is how the mechanism works and how
    you would configure it", not "here is how this device is secured".
@@ -71,7 +72,10 @@ Seven largely independent mechanisms are involved:
      - The data contained in the ``/data`` partition
      - dm-crypt, with a credential derived by an OP-TEE TA
 
-The first one is out of scope; everything else is implemented here.
+All of them are implemented here. The first one only takes effect once the
+OTP is fused, which is not done by default (see
+:ref:`security-production-otp`), and ``/data`` encryption is optional (see
+:ref:`security-data-encryption`).
 
 
 Chain of trust
@@ -91,15 +95,15 @@ Chain of trust
    *only if* U-Boot itself cannot be replaced, which requires the OTP
    to be fused.
 
-   That stage is out of scope for this BSP. Anyone with write access to the
-   eMMC can replace the loader and U-Boot with ones carrying their own
-   signatures.
-   Every mechanism documented below is therefore a **correctness and
-   integrity** mechanism (it detects accidental corruption, interrupted
-   updates and unsigned artifacts) and not a defence against an attacker
-   with physical or root access.
+   The OTP is not fused by default. On a board that is not fused, anyone
+   with write access to the eMMC can replace the loader and U-Boot with ones
+   carrying their own signatures.
+   On such a board, every mechanism documented below is therefore a
+   **correctness and integrity** mechanism (it detects accidental
+   corruption, interrupted updates and unsigned artifacts) and not a defence
+   against an attacker with physical or root access.
 
-   This is a deliberate scope decision, not an oversight. See
+   Fusing is irreversible, so it is left to an explicit build option. See
    :ref:`security-production-otp`.
 
 
@@ -207,7 +211,9 @@ final state after the introduction of security features, as produced by
    * - p13
      - ``voyager-data``
      - rest
-     - Persistent data, mounted at ``/data``; backs the ``/etc`` and ``/home`` overlays
+     - Persistent data, mounted at ``/data``; backs the ``/etc`` and ``/home``
+       overlays. Grown to fill the eMMC on first boot, and LUKS2-encrypted
+       when ``AXE_DATA_CRYPT`` is set (see :ref:`security-data-encryption`)
 
 .. important::
 
@@ -590,7 +596,11 @@ When the variable is set, ``u-boot-rockchip.bbappend``:
 * copies the keys into ``${B}/keys``, where ``make.sh`` expects them;
 * repacks the idblock with the SPL built from source and signs it.
   The base recipe's ``make.sh --idblock`` packs Rockchip's prebuilt SPL
-  and does not sign it.
+  and does not sign it;
+* signs the MASKROM loader, deployed as ``loader.bin``, with the same key.
+  Once the OTP is fused, the BootROM refuses unsigned loaders, and
+  ``upgrade_tool DB`` fails with ``Download boot failed!``. A signed loader
+  also works on boards that are not fused.
 
 We also include a patch in ``u-boot-rockchip`` required for any of this
 to work: without it, ``mkimage`` signs with the host OpenSSL's default
@@ -647,7 +657,8 @@ write the eMMC can replace the SPL with one that verifies nothing, so
 this stage alone is not a root of trust: it protects the SPL to U-Boot
 handover against a modified or wrongly signed ``uboot.img``, and it
 prepares the images for fusing. Until then, any board can still be
-recovered through MASKROM with any loader.
+recovered through MASKROM with any loader. See
+:ref:`security-production-otp` for fusing.
 
 
 .. _security-avb-build:
@@ -1494,13 +1505,14 @@ All of this is within the BSP and has been exercised in some form:
 Hardware side
 -------------
 
-Note that none of this has been attempted:
+All of this is implemented, and has been run on a sacrificial board:
 
-* Sign the ``idblock``/loader and U-Boot with ``rk_sign_tool``.
+* Sign the ``idblock``, the MASKROM loader and U-Boot (see
+  :ref:`security-loader-signing`).
 * Flash the signed firmware.
-* Fuse the OTP with the hash of the loader public key.
-* Confirm that a device flashed with an unsigned or differently-signed loader
-  now refuses to boot.
+* Fuse the OTP with the hash of the loader public key (see
+  :ref:`security-production-otp`).
+* Confirm that the BootROM refuses an unsigned loader.
 
 
 .. _security-production-otp:
@@ -1510,29 +1522,83 @@ OTP fusing
 
 .. warning::
 
-   Fusing is **irreversible**. A unit fused with the wrong key hash, or fused
-   before the corresponding signed loader is in place, is permanently bricked.
-   Any attempt at this must start on sacrificial hardware.
+   Fusing is **irreversible**. A fused board only boots an ``idblock``
+   signed with the U-Boot/SPL key, and only accepts a MASKROM loader signed
+   with it. Losing the key or the signed loader means the board can no
+   longer be reflashed through MASKROM. Try it on sacrificial hardware
+   first.
 
-This flow has **not been run by the BSP team** and is not documented here.
-Follow the official Rockchip secure boot documentation for RK3588, which is
-the authoritative source for it.
+With ``AXE_UBOOT_BURN_KEY_HASH = "1"``, ``u-boot-rockchip.bbappend`` passes
+``--burn-key-hash`` to Rockchip's ``fit.sh``, which sets ``burn-key-hash``
+in the ``/signature/key-dev`` node of the SPL device tree. On the first
+boot of an image built this way, the SPL writes the hash of the public key
+into the OTP and enables secure boot. From then on, the BootROM verifies
+the ``idblock``, and any loader downloaded in MASKROM, against that hash.
 
-In rough outline, so that the shape of the work is visible:
-a keypair is generated with ``rk_sign_tool``, used to sign the
-``idblock``/loader and U-Boot; the signed firmware is flashed; and the loader
-writes the hash of the public key into OTP, after which the BootROM enforces
-it. The exact tool invocations, key directory layout, whether secure boot
-must be enabled as a separate fuse, and the RK3588-specific caveats are all
-things to take from the vendor documentation rather than from this page.
+``fit.sh`` only honours the flag when signing, so the build stops if
+``AXE_UBOOT_BURN_KEY_HASH`` is set without ``AXE_UBOOT_SIGN_KEY_DIR``,
+rather than producing an image that does not fuse.
 
-.. note::
+**1. Prepare the key**
 
-   Vendor documentation on this platform has already proven inaccurate in at
-   least one respect; see :ref:`security-avb-vs-fit`. Verify each step
-   against observed hardware behaviour rather than assuming the document is
-   correct, and expect the loader-signing flow to need the same kind of
-   investigation the AVB work did.
+Generate and check the key as described in
+:ref:`security-keys`, and back up ``env/keys/uboot-spl``.
+
+**2. Build an image that fuses**
+
+In ``kas/include/base.yaml``, enable signing and set the flag:
+
+.. code-block:: yaml
+
+   AXE_UBOOT_SIGN_KEY_DIR = "${TOPDIR}/../env/keys/uboot-spl"
+   AXE_UBOOT_BURN_KEY_HASH = "1"
+
+Before flashing, check that the SPL device tree in the U-Boot build
+directory carries the flag:
+
+.. code-block:: console
+
+   $ fdtget spl/u-boot-spl.dtb /signature/key-dev burn-key-hash
+   1
+
+Back up the signed ``loader.bin`` from the deploy directory as well: it is
+the loader needed to flash the board once it is fused.
+
+**3. Flash and boot**
+
+Flash the ``.wic`` image (see :ref:`flashing`). On the first boot, the SPL
+reports:
+
+.. code-block:: text
+
+   RSA: Write RSA key hash successfully.
+
+The kernel command line of this first boot still shows
+``fuse.programmed=0``, since it was read before the write.
+
+**4. Check the fused board**
+
+From the second boot, the SPL and U-Boot report:
+
+.. code-block:: text
+
+   ## Verified-boot: 1
+   sha256,rsa2048:dev+
+   ...
+   Vboot=1, SecureBoot enabled, AVB verify
+
+and ``/proc/cmdline`` contains ``fuse.programmed=1``.
+
+In MASKROM, an unsigned loader must now be refused:
+
+.. code-block:: console
+
+   $ sudo upgrade_tool DB rk3588_spl_loader_v1.15.113.bin
+   Download boot failed!
+
+After a refused download, power cycle the board before trying again:
+the BootROM does not accept another download until then.
+The signed ``loader.bin`` must then download normally.
 
 
 .. _security-verification:
@@ -1685,9 +1751,9 @@ Deliberate, per the current scope
 
    * - Limitation
      - Consequence
-   * - Loader signing and OTP not implemented
-     - No hardware root of trust. Everything above is an integrity mechanism
-       only.
+   * - OTP not fused by default
+     - No hardware root of trust unless the board is fused. Until then,
+       everything above is an integrity mechanism only.
    * - Development private keys in git history
      - The repository contains no secrets and must not be assumed to.
    * - Device lock state hardcoded
