@@ -10,6 +10,8 @@ Revision History
 
   - AXELERA-249 Document MASKROM loader signing and OTP fusing, now
     implemented and tested
+  - AXELERA-252 Document the removal of GPLv3 packages from Release
+    builds, and the new /data grow
 
 | Author: **Sezen Tosunoglu <sezen@amarulasolutions.com>**
 | Date:   **November 30 2026**

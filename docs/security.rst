@@ -1399,8 +1399,9 @@ On every boot, ``81-dmcrypt``:
 The credential is only ever piped into ``cryptsetup``, never stored. Any
 failure stops the boot, after locking the TA.
 
-Mender's first-boot partition resize then finds nothing to do, and its
-filesystem grow extends ext4 inside ``/dev/mapper/data``.
+Once ``/data`` is mounted, the ``data-growfs`` service grows ext4 inside
+``/dev/mapper/data``. It replaces ``mender-growfs-data``, which uses
+``parted`` (GPLv3, see :ref:`build-variants-gplv3`).
 
 LUKS2 parameters: ``aes-xts-plain64`` with a 512-bit key, hardware-accelerated
 by the ARMv8 crypto extensions; PBKDF2 with a fixed 1000 iterations, since the

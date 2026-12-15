@@ -102,3 +102,43 @@ been updated to filter them out entirely.
     the ``.mender`` artifacts for both the test build and the reference
     build have been updated with ``! -name '*-eng-*'``. This guarantees
     the test suite exclusively assigns and flashes Release artifacts.
+
+.. _build-variants-gplv3:
+
+No GPLv3 in Release Builds
+==========================
+
+GPLv3 requires that users of a device can install modified versions of
+the GPLv3 software on it. A device that only boots signed software, as
+secure boot requires, cannot meet that, so Release images must not contain
+any (L/A)GPLv3 package. ``voyager-image`` enforces this at ``do_rootfs``:
+
+.. code-block:: bash
+
+   AXE_INCOMPATIBLE_LICENSE = " GPL-3.0-only GPL-3.0-or-later LGPL-3.0-only LGPL-3.0-or-later AGPL-3.0-only AGPL-3.0-or-later "
+   INCOMPATIBLE_LICENSE = "${@oe.utils.conditional('AXE_ENGINEERING_BUILD', '1', '', '${AXE_INCOMPATIBLE_LICENSE}', d)}"
+
+A Release build that pulls in a GPLv3 package fails. ENG builds are not
+restricted.
+
+To get there, each GPLv3 package was dropped, replaced, or moved to ENG
+only:
+
+*   **Replaced by busybox**: GNU ``bash``, ``coreutils``, ``tar``,
+    ``gzip`` and friends. ``/bin/sh`` is busybox in Release images, and
+    scripts must not rely on ``bash``.
+*   **Replaced by our own code**: ``parted``, used to grow ``/data`` on
+    the first boot, and GNU ``tar`` in the Mender update module. The
+    initramfs now grows the partition, with the ``growdata`` module (or
+    ``dmcrypt`` when ``/data`` is encrypted, see
+    :ref:`security-data-encryption`), and the ``data-growfs`` service grows
+    the filesystem.
+*   **Built without the GPLv3 dependency**: ``readline`` replaced by
+    ``libedit`` in NetworkManager and nftables, ``gdbm`` dropped from
+    Python, ``vconsole`` disabled in systemd, the NetworkManager
+    ``ifupdown`` plugin disabled, and ``wg-quick`` dropped from
+    wireguard-tools.
+*   **Dropped**: ``apt``, and ``xfce4-terminal`` with ``meta-xfce``,
+    replaced by the ``foot`` terminal from ``meta-wayland``.
+*   **ENG only**: ``alsa-utils``, ``fio``, ``voyager-sdk`` and the SELinux
+    development tools. Release images keep only the SELinux runtime.
