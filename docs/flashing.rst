@@ -150,6 +150,51 @@ Antelao
      sudo upgrade_tool DB path/to/<loader>.bin
      sudo upgrade_tool WL 0 path/to/<image>.wic
 
+- **Flash with axe_flashing.sh**
+
+  The ``tools/`` directory of the BSP repository contains ``upgrade_tool``,
+  the Rockchip SPL loader above (``rk3588_spl_loader_v1.15.113.bin``), and
+  ``axe_flashing.sh``, which automates the steps above. It needs ``adb`` on
+  the host.
+
+  ::
+
+    tools/axe_flashing.sh reboot           # reboot the board
+    tools/axe_flashing.sh flash <image>    # flash, depending on the image type
+
+  The image type decides how it is flashed:
+
+  * ``.mender``: pushed to ``/data`` with ``adb``, installed with
+    ``mender-update``, then the board reboots.
+  * ``.wic``, ``.wic.gz``, ``.wic.bz2``, ``.wic.xz``, ``.wic.zst``: written
+    to the whole eMMC from MASKROM with ``upgrade_tool WL``.
+  * ``.update.img``: flashed with ``upgrade_tool UF``.
+
+  If no Rockusb device is connected but ``adb`` reaches the board, the
+  script runs ``adb reboot bootloader`` first, so the board does not need
+  to be in MASKROM beforehand.
+
+  Two environment variables change its defaults:
+
+  * ``LOADER``: the loader to download, instead of the one in ``tools/``.
+  * ``ADB``: the ``adb`` command, for example
+    ``ADB="adb -s <serial>"`` with several boards connected.
+
+  Run it with no arguments for a summary.
+
+.. warning::
+
+   A board whose OTP is fused (see :ref:`security-production-otp`) refuses
+   the unsigned loader in ``tools/``: ``upgrade_tool DB`` fails with
+   ``Download boot failed!``. Use the signed ``loader.bin`` from the deploy
+   directory of the build that fused the board, for example:
+
+   ::
+
+     LOADER=path/to/loader.bin tools/axe_flashing.sh flash <image>.wic
+
+   After a refused download, power cycle the board before trying again.
+
 - **Program SD**
 
   Insert the SD card into host.

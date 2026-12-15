@@ -12,6 +12,7 @@ Revision History
     implemented and tested
   - AXELERA-252 Document the removal of GPLv3 packages from Release
     builds, and the new /data grow
+  - AXELERA-255 Document tools/axe_flashing.sh, and flashing fused boards
 
 | Author: **Sezen Tosunoglu <sezen@amarulasolutions.com>**
 | Date:   **November 30 2026**
